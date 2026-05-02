@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Censo Electoral por Departamento</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --panel-2: #1f2937;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --green: #22c55e;
+      --red: #ef4444;
+      --yellow: #facc15;
+      --blue: #38bdf8;
+      --border: rgba(255,255,255,0.08);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Inter, Segoe UI, system-ui, sans-serif;
+      background:
+        radial-gradient(circle at top left, rgba(56,189,248,0.14), transparent 28%),
+        radial-gradient(circle at bottom right, rgba(34,197,94,0.10), transparent 28%),
+        var(--bg);
+      color: var(--text);
+    }
+
+    header {
+      padding: 24px 28px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 { margin: 0; font-size: 28px; letter-spacing: -0.03em; }
+    header p, .note { color: var(--muted); font-size: 13px; line-height: 1.45; }
+
+    .container { padding: 22px 28px 42px; display: grid; gap: 18px; }
+
+    .card {
+      background: linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02));
+      border-radius: 18px;
+      padding: 16px;
+      border: 1px solid var(--border);
+      box-shadow: 0 20px 50px rgba(0,0,0,0.22);
+    }
+
+    .toolbar { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; align-items: end; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+    .grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
+    .mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+
+    label { display:block; font-size:12px; color:var(--muted); margin-bottom:8px; }
+    select, input {
+      width: 100%; padding: 10px 12px; background: var(--panel-2); color: white;
+      border: 1px solid var(--border); border-radius: 10px; outline: none;
+    }
+
+    button {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 9px 12px; cursor: pointer;
+    }
+    button:hover { border-color: rgba(255,255,255,0.22); }
+
+    .kpi-label { color: var(--muted); font-size: 13px; }
+    .kpi { margin-top: 8px; font-size: 23px; font-weight: 800; letter-spacing: -0.03em; }
+    .positive { color: var(--green); } .negative { color: var(--red); } .neutral { color: var(--yellow); }
+
+    .filters-actions { display:flex; gap:8px; flex-wrap:wrap; margin-bottom: 12px; }
+    .checkbox-grid { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:8px; max-height:230px; overflow:auto; padding-right:6px; }
+    .check-item {
+      display:flex; align-items:center; gap:8px; padding:8px 9px; border:1px solid var(--border);
+      border-radius:10px; background:rgba(255,255,255,0.025); font-size:12px;
+    }
+    .check-item input { width:auto; }
+
+    canvas { width: 100% !important; }
+
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { padding:10px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; }
+    th { color:var(--muted); font-weight:600; position:sticky; top:0; background:#111827; }
+    .table-wrap { max-height:430px; overflow:auto; }
+
+    .pill { display:inline-flex; align-items:center; gap:6px; padding:4px 9px; border-radius:999px; font-size:12px; font-weight:700; }
+    .pill.up { color:var(--green); background:rgba(34,197,94,0.10); }
+    .pill.down { color:var(--red); background:rgba(239,68,68,0.10); }
+    .pill.same { color:var(--yellow); background:rgba(250,204,21,0.10); }
+
+    .section-title { display:flex; justify-content:space-between; gap:12px; align-items:center; margin:0 0 12px; }
+    .section-title h3 { margin:0; }
+
+    .map-grid {
+      display:grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 8px;
+      min-height: 340px;
+      align-items: stretch;
+    }
+
+    .map-tile {
+      min-height: 58px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      padding: 8px;
+      display:flex;
+      flex-direction:column;
+      justify-content:space-between;
+      cursor:pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .map-tile:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.28); }
+    .map-tile.off { opacity: 0.25; filter: grayscale(1); }
+    .map-name { font-size: 11px; font-weight: 800; line-height: 1.1; position:relative; z-index:1; }
+    .map-value { font-size: 12px; color: rgba(255,255,255,0.86); position:relative; z-index:1; }
+    .map-empty { visibility: hidden; }
+
+    @media (max-width: 1200px) { .toolbar, .kpis, .grid, .mini-grid { grid-template-columns:1fr; } .checkbox-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 700px) { .checkbox-grid { grid-template-columns: 1fr; } .map-grid { grid-template-columns: repeat(3, 1fr); } }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Dashboard Censo Electoral</h1>
+  <p>Ciudadanos habilitados por departamento y elección: EG2021 → EP2025 → EG2025</p>
+</header>
+
+<div class="container">
+  <div class="card toolbar">
+    <div>
+      <label>Ranking</label>
+      <select id="rankingModeSelect">
+        <option value="variacion">Mayor variación absoluta</option>
+        <option value="crecimiento">Mayor crecimiento</option>
+        <option value="caida">Mayor caída</option>
+      </select>
+    </div>
+    <div>
+      <label>Elección para mapa</label>
+      <select id="mapElectionSelect">
+        <option value="EG2025">EG2025</option>
+        <option value="EP2025">EP2025</option>
+        <option value="EG2021">EG2021</option>
+      </select>
+    </div>
+    <div>
+      <label>Buscar en ranking</label>
+      <input id="searchInput" type="text" placeholder="Ej. CORTES, FRANCISCO..." />
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="section-title">
+      <h3>Departamentos</h3>
+      <span class="note">Selecciona uno, varios o todos. El gráfico y los KPIs se recalculan.</span>
+    </div>
+    <div class="filters-actions">
+      <button id="selectAllBtn">Seleccionar todos</button>
+      <button id="clearAllBtn">Limpiar</button>
+      <button id="selectTop5Btn">Top 5 variación</button>
+    </div>
+    <div id="departmentChecks" class="checkbox-grid"></div>
+  </div>
+
+  <div class="kpis">
+    <div class="card"><div class="kpi-label">Total EG2025 seleccionado</div><div class="kpi" id="kpiTotalUltima">0</div></div>
+    <div class="card"><div class="kpi-label">Diferencia EG2025 vs EP2025</div><div class="kpi" id="kpiDiffUltima">0</div></div>
+    <div class="card"><div class="kpi-label">Tendencia final</div><div class="kpi" id="kpiTrend">—</div></div>
+    <div class="card"><div class="kpi-label">Mayor variación absoluta</div><div class="kpi" id="kpiTopVariation">—</div></div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="section-title"><h3>Tendencia en el tiempo</h3></div>
+      <canvas id="lineChart"></canvas>
+      <p class="note">Cada línea representa un departamento seleccionado. Para reducir ruido, marca solo los departamentos que quieras comparar.</p>
+    </div>
+    <div class="card">
+      <div class="section-title"><h3>Mapa de Honduras por departamento</h3></div>
+      <div id="mapGrid" class="map-grid"></div>
+      <p class="note">Mapa tipo cartograma para POC: el color representa la cantidad de ciudadanos habilitados en la elección seleccionada. Click en un departamento para activar/desactivar.</p>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="section-title"><h3 id="rankingTitle">Ranking de variación</h3></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Departamento</th><th>EP2025</th><th>EG2025</th><th>Dif.</th><th>|Dif.|</th><th>Tendencia</th></tr></thead>
+          <tbody id="rankingBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="section-title"><h3>Resumen seleccionado</h3></div>
+      <canvas id="selectedBarChart"></canvas>
+    </div>
+  </div>
+
+  <div class="mini-grid">
+    <div class="card"><div class="section-title"><h3>Top 5 subidas</h3></div><canvas id="topUpChart"></canvas></div>
+    <div class="card"><div class="section-title"><h3>Top 5 caídas</h3></div><canvas id="topDownChart"></canvas></div>
+  </div>
+</div>
+
+<script>
+const electionOrder = ['EG2021', 'EP2025', 'EG2025'];
+let data = [];
+let lineChart, topUpChart, topDownChart, selectedBarChart;
+
+const rankingModeSelect = document.getElementById('rankingModeSelect');
+const mapElectionSelect = document.getElementById('mapElectionSelect');
+const searchInput = document.getElementById('searchInput');
+const departmentChecks = document.getElementById('departmentChecks');
+const mapGrid = document.getElementById('mapGrid');
+
+const mapLayout = [
+  null, null, 'CORTES', 'YORO', 'COLON', 'GRACIAS A DIOS', null,
+  null, 'SANTA BARBARA', 'COMAYAGUA', 'ATLANTIDA', 'OLANCHO', 'GRACIAS A DIOS', null,
+  'COPAN', 'LEMPIRA', 'INTIBUCA', 'FRANCISCO MORAZAN', 'EL PARAISO', 'OLANCHO', null,
+  'OCOTEPEQUE', 'LA PAZ', 'VALLE', 'CHOLUTECA', 'EL PARAISO', null, null,
+  null, null, 'ISLAS DE LA BAHIA', null, null, null, null
+];
+
+function normalizeRow(r) {
+  return {
+    eleccion: String(r.CODIGO_ELECCION || r.codigo_eleccion || '').trim().toUpperCase(),
+    departamento: String(r.NOMBRE_DEPARTAMENTO || r.nombre_departamento || '').trim().toUpperCase(),
+    codigoDepartamento: String(r.CODIGO_DEPARTAMENTO || r.codigo_departamento || '').trim(),
+    valor: Number(r.CIUDADANOS_HABILITADOS || r.ciudadanos_habilitados || 0)
+  };
+}
+
+function formatNumber(n) { return new Intl.NumberFormat('es-HN').format(n || 0); }
+
+function getDepartments() { return [...new Set(data.map(d => d.departamento))].sort(); }
+
+function getSelectedDepartments() {
+  return [...document.querySelectorAll('.dep-check:checked')].map(x => x.value);
+}
+
+function setSelectedDepartments(deps) {
+  document.querySelectorAll('.dep-check').forEach(chk => chk.checked = deps.includes(chk.value));
+  updateDashboard();
+}
+
+function getTrend(diff) {
+  if (diff > 0) return { text: 'SUBIÓ', icon: '▲', cls: 'up', kpiClass: 'positive' };
+  if (diff < 0) return { text: 'BAJÓ', icon: '▼', cls: 'down', kpiClass: 'negative' };
+  return { text: 'IGUAL', icon: '●', cls: 'same', kpiClass: 'neutral' };
+}
+
+function getValue(dep, eleccion) {
+  const row = data.find(d => d.departamento === dep && d.eleccion === eleccion);
+  return row ? row.valor : 0;
+}
+
+function getDepartmentSeries(dep) { return electionOrder.map(e => getValue(dep, e)); }
+
+function buildRanking() {
+  return getDepartments().map(dep => {
+    const ep2025 = getValue(dep, 'EP2025');
+    const eg2025 = getValue(dep, 'EG2025');
+    const diff = eg2025 - ep2025;
+    return { dep, ep2025, eg2025, diff, absDiff: Math.abs(diff), trend: getTrend(diff) };
+  });
+}
+
+function getSortedRanking() {
+  const mode = rankingModeSelect.value;
+  const rows = buildRanking();
+  if (mode === 'crecimiento') return rows.sort((a,b) => b.diff - a.diff);
+  if (mode === 'caida') return rows.sort((a,b) => a.diff - b.diff);
+  return rows.sort((a,b) => b.absDiff - a.absDiff);
+}
+
+function updateKPIs() {
+  const selected = getSelectedDepartments();
+  const totals = electionOrder.map(e => data.filter(r => selected.includes(r.departamento) && r.eleccion === e).reduce((s,r) => s + r.valor, 0));
+  const ep2025 = totals[electionOrder.indexOf('EP2025')] || 0;
+  const eg2025 = totals[electionOrder.indexOf('EG2025')] || 0;
+  const diff = eg2025 - ep2025;
+  const trend = getTrend(diff);
+
+  document.getElementById('kpiTotalUltima').textContent = formatNumber(eg2025);
+  const diffEl = document.getElementById('kpiDiffUltima');
+  const trendEl = document.getElementById('kpiTrend');
+  diffEl.textContent = `${diff > 0 ? '+' : ''}${formatNumber(diff)}`;
+  trendEl.textContent = `${trend.icon} ${trend.text}`;
+  diffEl.className = `kpi ${trend.kpiClass}`;
+  trendEl.className = `kpi ${trend.kpiClass}`;
+
+  const topVar = buildRanking().sort((a,b) => b.absDiff - a.absDiff)[0];
+  const topTrend = topVar ? getTrend(topVar.diff) : null;
+  const topEl = document.getElementById('kpiTopVariation');
+  topEl.textContent = topVar ? `${topTrend.icon} ${topVar.dep}: ${topVar.diff > 0 ? '+' : ''}${formatNumber(topVar.diff)}` : '—';
+  topEl.className = `kpi ${topTrend ? topTrend.kpiClass : ''}`;
+}
+
+function updateLineChart() {
+  const selected = getSelectedDepartments();
+  const datasets = selected.map(dep => ({ label: dep, data: getDepartmentSeries(dep), borderWidth: 2, tension: 0.25 }));
+  if (lineChart) lineChart.destroy();
+  lineChart = new Chart(document.getElementById('lineChart'), {
+    type: 'line', data: { labels: electionOrder, datasets },
+    options: commonLineOptions()
+  });
+}
+
+function updateSelectedBarChart() {
+  const selected = getSelectedDepartments();
+  const eg2025Data = selected.map(dep => getValue(dep, 'EG2025'));
+  if (selectedBarChart) selectedBarChart.destroy();
+  selectedBarChart = new Chart(document.getElementById('selectedBarChart'), {
+    type: 'bar',
+    data: { labels: selected, datasets: [{ label: 'EG2025 seleccionados', data: eg2025Data }] },
+    options: commonBarOptions()
+  });
+}
+
+function updateRanking() {
+  const q = searchInput.value.trim().toUpperCase();
+  const body = document.getElementById('rankingBody');
+  const mode = rankingModeSelect.value;
+  const titleMap = { variacion:'Ranking de mayor variación absoluta', crecimiento:'Ranking de mayor crecimiento', caida:'Ranking de mayor caída' };
+  document.getElementById('rankingTitle').textContent = titleMap[mode];
+
+  const rows = getSortedRanking().filter(r => !q || r.dep.includes(q));
+  body.innerHTML = rows.map(r => `
+    <tr>
+      <td>${r.dep}</td><td>${formatNumber(r.ep2025)}</td><td>${formatNumber(r.eg2025)}</td>
+      <td class="${r.trend.kpiClass}">${r.diff > 0 ? '+' : ''}${formatNumber(r.diff)}</td>
+      <td>${formatNumber(r.absDiff)}</td>
+      <td><span class="pill ${r.trend.cls}">${r.trend.icon} ${r.trend.text}</span></td>
+    </tr>`).join('');
+}
+
+function updateTopCharts() {
+  const ranking = buildRanking();
+  const topUp = ranking.filter(r => r.diff > 0).sort((a,b) => b.diff - a.diff).slice(0,5);
+  const topDown = ranking.filter(r => r.diff < 0).sort((a,b) => a.diff - b.diff).slice(0,5);
+  if (topUpChart) topUpChart.destroy();
+  if (topDownChart) topDownChart.destroy();
+  topUpChart = new Chart(document.getElementById('topUpChart'), {
+    type:'bar', data:{ labels:topUp.map(r=>r.dep), datasets:[{ label:'Crecimiento EG2025 vs EP2025', data:topUp.map(r=>r.diff), backgroundColor:'rgba(34,197,94,0.55)', borderColor:'#22c55e', borderWidth:1 }] }, options: commonBarOptions()
+  });
+  topDownChart = new Chart(document.getElementById('topDownChart'), {
+    type:'bar', data:{ labels:topDown.map(r=>r.dep), datasets:[{ label:'Caída EG2025 vs EP2025', data:topDown.map(r=>r.diff), backgroundColor:'rgba(239,68,68,0.55)', borderColor:'#ef4444', borderWidth:1 }] }, options: commonBarOptions()
+  });
+}
+
+function colorForValue(value, min, max) {
+  if (max === min) return 'rgba(56,189,248,0.55)';
+  const t = (value - min) / (max - min);
+  const alpha = 0.25 + (t * 0.65);
+  return `rgba(56,189,248,${alpha})`;
+}
+
+function updateMap() {
+  const eleccion = mapElectionSelect.value;
+  const selected = getSelectedDepartments();
+  const values = getDepartments().map(dep => getValue(dep, eleccion));
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+
+  mapGrid.innerHTML = mapLayout.map(dep => {
+    if (!dep) return '<div class="map-empty"></div>';
+    const val = getValue(dep, eleccion);
+    const active = selected.includes(dep);
+    return `<div class="map-tile ${active ? '' : 'off'}" data-dep="${dep}" style="background:${colorForValue(val,min,max)}">
+      <div class="map-name">${dep}</div>
+      <div class="map-value">${formatNumber(val)}</div>
+    </div>`;
+  }).join('');
+
+  document.querySelectorAll('.map-tile').forEach(tile => {
+    tile.addEventListener('click', () => {
+      const dep = tile.dataset.dep;
+      const current = new Set(getSelectedDepartments());
+      if (current.has(dep)) current.delete(dep); else current.add(dep);
+      setSelectedDepartments([...current]);
+    });
+  });
+}
+
+function commonLineOptions() {
+  return {
+    responsive:true,
+    interaction:{ mode:'nearest', intersect:false },
+    plugins:{ legend:{ labels:{ color:'#e5e7eb', boxWidth:12 } }, tooltip:{ callbacks:{ label:ctx => `${ctx.dataset.label}: ${formatNumber(ctx.raw)}` } } },
+    scales:{ x:{ ticks:{ color:'#9ca3af' }, grid:{ color:'rgba(255,255,255,0.06)' } }, y:{ ticks:{ color:'#9ca3af' }, grid:{ color:'rgba(255,255,255,0.06)' } } }
+  };
+}
+
+function commonBarOptions() {
+  return {
+    responsive:true,
+    plugins:{ legend:{ labels:{ color:'#e5e7eb' } }, tooltip:{ callbacks:{ label:ctx => `${ctx.dataset.label}: ${ctx.raw > 0 ? '+' : ''}${formatNumber(ctx.raw)}` } } },
+    scales:{ x:{ ticks:{ color:'#9ca3af' }, grid:{ color:'rgba(255,255,255,0.06)' } }, y:{ ticks:{ color:'#9ca3af' }, grid:{ color:'rgba(255,255,255,0.06)' } } }
+  };
+}
+
+function updateDashboard() {
+  updateKPIs(); updateLineChart(); updateRanking(); updateTopCharts(); updateSelectedBarChart(); updateMap();
+}
+
+function initFilters() {
+  const deps = getDepartments();
+  departmentChecks.innerHTML = deps.map(dep => `
+    <label class="check-item"><input type="checkbox" class="dep-check" value="${dep}" checked> ${dep}</label>
+  `).join('');
+  document.querySelectorAll('.dep-check').forEach(chk => chk.addEventListener('change', updateDashboard));
+  document.getElementById('selectAllBtn').addEventListener('click', () => setSelectedDepartments(deps));
+  document.getElementById('clearAllBtn').addEventListener('click', () => setSelectedDepartments([]));
+  document.getElementById('selectTop5Btn').addEventListener('click', () => setSelectedDepartments(buildRanking().sort((a,b) => b.absDiff - a.absDiff).slice(0,5).map(r => r.dep)));
+  rankingModeSelect.addEventListener('change', updateRanking);
+  searchInput.addEventListener('input', updateRanking);
+  mapElectionSelect.addEventListener('change', updateMap);
+}
+
+Papa.parse('data.csv', {
+  download:true, header:true, skipEmptyLines:true,
+  complete:function(results) {
+    data = results.data.map(normalizeRow).filter(r => r.eleccion && r.departamento && electionOrder.includes(r.eleccion));
+    initFilters(); updateDashboard();
+  },
+  error:function(error) { alert('No se pudo cargar data.csv. Usa python -m http.server y verifica que data.csv esté junto al HTML.'); console.error(error); }
+});
+</script>
+</body>
+</html>
