@@ -1,4 +1,4 @@
--- DDL base para el POC DWH de censo electoral.
+-- DDL base para el POC (prueba de concepto) DWH de censo electoral.
 -- Sintaxis orientada a PostgreSQL.
 
 DROP VIEW IF EXISTS vw_gold_censo_electoral;
@@ -86,4 +86,3 @@ JOIN dim_departamento d
     ON d.id_departamento = f.id_departamento
 JOIN dim_ciudadano c
     ON c.id_ciudadano = f.id_ciudadano;
-

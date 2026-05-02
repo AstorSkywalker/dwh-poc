@@ -1,6 +1,6 @@
 # dwh-poc
 
-Dashboard web estatico para visualizar un POC de data warehouse del censo electoral por departamento en Honduras.
+Dashboard web estatico para visualizar un POC (prueba de concepto) de data warehouse del censo electoral por departamento en Honduras.
 
 ## Publicacion
 
@@ -35,7 +35,7 @@ http://localhost:8000/
 
 ## Modelo de datos
 
-El POC usa un modelo dimensional simple:
+El POC (prueba de concepto) usa un modelo dimensional simple:
 
 - `dim_eleccion`: catalogo de elecciones.
 - `dim_departamento`: catalogo de departamentos.
@@ -63,4 +63,3 @@ El archivo `data.csv` contiene la misma granularidad que `mart_censo_departament
 4. Seleccionar `Deploy from a branch`.
 5. Elegir `main` y `/ (root)`.
 6. Guardar la configuracion.
-
